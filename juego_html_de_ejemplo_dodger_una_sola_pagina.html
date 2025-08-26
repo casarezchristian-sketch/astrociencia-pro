@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AstroCiencia Pro — Juego educativo</title>
+<style>
+  :root{--bg1:#020319;--panel:#071428;--accent:#7bdff6;--gold:#ffd66b;--good:#7effb2;--muted:rgba(255,255,255,0.06)}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial;background:linear-gradient(180deg,var(--bg1),#02102a);color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh}
+  .wrap{width:980px;max-width:98%;padding:18px}
+  header{display:flex;justify-content:space-between;align-items:center}
+  h1{margin:0;font-size:20px}
+  .controls{display:flex;gap:8px;align-items:center}
+  button{background:#0e2340;border:0;padding:10px 12px;border-radius:10px;color:#fff;cursor:pointer}
+  .primary{background:linear-gradient(90deg,#2b6bff,#7bdff6)}
+  .cardrow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}
+  .card{background:rgba(255,255,255,0.02);padding:10px;border-radius:12px;border:1px solid rgba(255,255,255,0.04);min-height:48px}
+  canvas{width:100%;height:auto;border-radius:14px;background:transparent;display:block}
+  .hint{opacity:.9;margin:10px 0}
+  /* modal quiz */
+  .modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,0.6);backdrop-filter:blur(3px);z-index:999}
+  .box{background:linear-gradient(180deg,#071428,#0b2238);padding:18px;border-radius:14px;width:92%;max-width:580px;border:1px solid rgba(255,255,255,0.06)}
+  .question{font-weight:800;margin-bottom:8px;font-size:18px}
+  .opts{display:flex;flex-direction:column;gap:8px}
+  .opt{background:#08213a;border-radius:10px;padding:12px;border:1px solid rgba(255,255,255,0.03);cursor:pointer}
+  .small{font-size:13px;opacity:.9}
+  .topbar{display:flex;gap:8px;align-items:center}
+  .ships{display:flex;gap:8px;align-items:center}
+  .ship-btn{background:transparent;border:1px solid var(--muted);padding:6px;border-radius:10px;cursor:pointer;color:#fff}
+  .toggles{display:flex;gap:6px;align-items:center}
+  .achievements{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}
+  .badge{background:rgba(255,255,255,0.04);padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);font-size:13px}
+  @media (max-width:720px){ .cardrow{grid-template-columns:repeat(2,1fr)} }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>AstroCiencia Pro 🚀 — Ciencia para niños</h1>
+        <div class="small">Aprende ciencia respondiendo preguntas, destruye meteoros y desbloquea naves y logros.</div>
+      </div>
+      <div class="controls topbar">
+        <div class="ships" aria-hidden="false">
+          <button class="ship-btn" id="selectShip1">🚀</button>
+          <button class="ship-btn" id="selectShip2">🛸</button>
+          <button class="ship-btn" id="selectShip3">🤖</button>
+        </div>
+        <div class="toggles">
+          <button id="start" class="primary">Iniciar</button>
+          <button id="pause">Pausa</button>
+          <button id="reset">Reiniciar</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="cardrow" aria-live="polite">
+      <div class="card"><strong>Puntaje</strong><div id="score">0</div></div>
+      <div class="card"><strong>Nivel</strong><div id="level">0</div></div>
+      <div class="card"><strong>Vidas</strong><div id="lives">3</div></div>
+      <div class="card"><strong>Siguiente pregunta en</strong><div id="qcount">—</div></div>
+      <div class="card"><strong>Volumen</strong><div><label><input type="range" id="vol" min="0" max="1" step="0.01" value="0.6"></label></div></div>
+    </div>
+
+    <canvas id="game" width="960" height="540" aria-label="Área de juego"></canvas>
+    <p class="hint">Teclas: ◄ ► mover, Espacio lanzar rayo. En móvil usa los botones de pantalla. Evita choques; los meteoros que pasen no terminan el juego.</p>
+
+    <div class="achievements" id="achievements"></div>
+  </div>
+
+  <!-- Modal de pregunta -->
+  <div id="quizModal" class="modal" style="display:none">
+    <div class="box">
+      <div class="question" id="qText">¿Pregunta?</div>
+      <div class="opts" id="qOpts"></div>
+      <div class="small" id="qFeedback" style="margin-top:10px"></div>
+      <footer style="margin-top:12px;text-align:right"><button id="closeQuiz">Continuar</button></footer>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // --- Canvas & HiDPI ---
+  const canvas = document.getElementById('game'); const ctx = canvas.getContext('2d');
+  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  function fit(){ const w = canvas.clientWidth || 960; canvas.style.height = (w*540/960)+'px'; canvas.width = Math.floor(960*dpr); canvas.height = Math.floor(540*dpr); ctx.setTransform(dpr,0,0,dpr,0,0); }
+  window.addEventListener('resize', fit); fit();
+
+  // --- UI elements ---
+  const ui = {score:document.getElementById('score'), level:document.getElementById('level'), lives:document.getElementById('lives'), qcount:document.getElementById('qcount'), achievements:document.getElementById('achievements')};
+  const btnStart=document.getElementById('start'), btnPause=document.getElementById('pause'), btnReset=document.getElementById('reset');
+  const selectShip1=document.getElementById('selectShip1'), selectShip2=document.getElementById('selectShip2'), selectShip3=document.getElementById('selectShip3');
+  const volSlider = document.getElementById('vol');
+
+  // --- Sound/Music via WebAudio ---
+  const AudioCtx = window.AudioContext || window.webkitAudioContext; const audio = AudioCtx ? new AudioCtx() : null;
+  let masterGain = null;
+  if(audio){ masterGain = audio.createGain(); masterGain.gain.value = Number(volSlider.value); masterGain.connect(audio.destination); }
+  volSlider.addEventListener('input', ()=>{ if(masterGain) masterGain.gain.value = Number(volSlider.value); saveSettings(); });
+
+  function beep(freq=440, time=0.08, type='sine'){ if(!audio) return; const o = audio.createOscillator(); const g = audio.createGain(); o.type = type; o.frequency.value = freq; g.gain.value = 0.08; o.connect(g); g.connect(masterGain); o.start(); o.stop(audio.currentTime + time); }
+  function explosionSound(){ if(!audio) return; const o = audio.createBufferSource(); // simple noise
+    const sr = audio.sampleRate; const len = sr * 0.15; const buf = audio.createBuffer(1,len,sr); const data = buf.getChannelData(0); for(let i=0;i<len;i++){ data[i] = (Math.random()*2-1) * Math.exp(-i/len*5); } o.buffer = buf; const g = audio.createGain(); g.gain.value = 0.18; o.connect(g); g.connect(masterGain); o.start(); }
+  function correctSound(){ beep(880,0.06,'square'); }
+  function wrongSound(){ beep(220,0.12,'sawtooth'); }
+
+  // --- Game state ---
+  const state = {running:false, paused:false, over:false, score:0, level:0, lives:3, nextQuestionIn: randInt(3,7), achievements: load('ac_ach') || {}, stats: load('ac_stats') || {correct:0,wrong:0}};
+  ui.qcount.textContent = state.nextQuestionIn;
+
+  // --- Player / Ships ---
+  const ships = [ {id:1,icon:'🚀', color:'#7bdff6'}, {id:2,icon:'🛸', color:'#ffd66b'}, {id:3,icon:'🤖', color:'#ff9ab0'} ];
+  let selectedShip = load('ac_ship') || 1;
+  function selectShip(id){ selectedShip = id; save('ac_ship', id); highlightShips(); }
+  selectShip1.onclick = ()=>selectShip(1); selectShip2.onclick = ()=>selectShip(2); selectShip3.onclick = ()=>selectShip(3);
+  function highlightShips(){ [selectShip1,selectShip2,selectShip3].forEach((b,i)=>{ b.style.border = (selectedShip===i+1)?'2px solid #7bdff6':'1px solid rgba(255,255,255,0.06)'; }); }
+  highlightShips();
+
+  const player = {x:480,y:440,w:64,h:44,vx:0,color:currentShipColor(),cooldown:0};
+  function currentShipColor(){ return ships.find(s=>s.id===selectedShip).color; }
+
+  // --- Rays ---
+  const rays = []; // {x,y,vy,life}
+
+  // --- Rocks (meteoritos realistas) ---
+  const rocks = []; // {x,y,r,vy,angle,spin,hp,color}
+
+  // --- Background: stars + planets ---
+  const stars = Array.from({length:120},()=>({x:rand(0,960), y:rand(0,540), s:rand(0.4,1.6), blink:Math.random()*1.2}));
+  const planets = [{x:1200,y:80,r:120,color1:'#ff7a7a',color2:'#ffb86b',speed:0.02,layer:0.3},{x:200,y:40,r:80,color1:'#7bdff6',color2:'#2b6bff',speed:0.04,layer:0.5},{x:900,y:160,r:50,color1:'#c8a2ff',color2:'#7b5cff',speed:0.06,layer:0.7}];
+
+  // --- Questions bank (expandible) ---
+  const questions = [
+    {q:'¿Cuál es la fuente principal de energía de la Tierra?', opts:['La Luna','El Sol','Los volcanes'], a:1, exp:'El Sol da luz y calor; es esencial para la fotosíntesis y el clima.'},
+    {q:'¿Qué gas necesitamos para respirar?', opts:['Oxígeno','Hidrógeno','Helio'], a:0, exp:'El oxígeno es necesario para que nuestros cuerpos produzcan energía.'},
+    {q:'¿Cuál es el planeta rojo?', opts:['Venus','Marte','Mercurio'], a:1, exp:'Marte tiene óxidos que le dan su color rojizo.'},
+    {q:'¿Qué instrumento usan los astrónomos para mirar lejos?', opts:['Microscopio','Telescopio','Termómetro'], a:1, exp:'Los telescopios amplían objetos distantes como planetas y estrellas.'},
+    {q:'¿Qué estado de la materia es el agua cuando está congelada?', opts:['Líquido','Sólido','Gaseoso'], a:1, exp:'El agua se vuelve sólida al congelarse: hielo.'},
+    {q:'¿Qué hace una planta con la luz?', opts:['Fotosíntesis','Respiración','Dormir'], a:0, exp:'La fotosíntesis permite que las plantas hagan su propia comida.'},
+    {q:'¿Qué unidad usamos para medir la temperatura?', opts:['Kilogramo','Grado Celsius','Metro'], a:1, exp:'La temperatura suele medirse en grados Celsius o Fahrenheit.'},
+    {q:'¿Qué parte del cuerpo usamos para pensar?', opts:['Corazón','Cerebro','Estómago'], a:1, exp:'El cerebro controla el pensamiento y las acciones.'},
+    {q:'¿Qué color resulta de mezclar luz roja y verde?', opts:['Amarillo','Magenta','Azul'], a:0, exp:'La mezcla de luz roja y verde produce amarillo.'},
+    {q:'¿Cómo viaja la luz?', opts:['En ondas','En coches','En líquidos'], a:0, exp:'La luz se comporta como una onda electromagnética.'}
+  ];
+
+  // --- Achievements & badges ---
+  const allAchievements = [ {id:'first_hit', name:'Primer impacto', desc:'Destruye tu primer meteoro'}, {id:'score_100', name:'100 puntos', desc:'Alcanza 100 puntos'}, {id:'levels_5', name:'Explorador', desc:'Alcanza el nivel 5'} ];
+  function grantAchievement(id){ if(state.achievements[id]) return; const a = allAchievements.find(x=>x.id===id); if(!a) return; state.achievements[id]=true; save('ac_ach', state.achievements); renderAchievements(); showBadge(a.name); }
+  function renderAchievements(){ ui.achievements.innerHTML=''; for(const a of allAchievements){ const el = document.createElement('div'); el.className='badge'; el.textContent = (state.achievements[a.id] ? '🏅 ' : '🔒 ') + a.name; ui.achievements.appendChild(el); } }
+
+  function showBadge(text){ // mini toast
+    const t = document.createElement('div'); t.style.position='fixed'; t.style.right='18px'; t.style.bottom='18px'; t.style.background='linear-gradient(90deg,#2b6bff,#7bdff6)'; t.style.padding='10px 14px'; t.style.borderRadius='10px'; t.style.zIndex=1001; t.textContent = text; document.body.appendChild(t); setTimeout(()=>t.remove(),2600); }
+
+  renderAchievements();
+
+  // --- Inputs ---
+  const keys = new Set(); addEventListener('keydown', e=>{ if(['ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault(); keys.add(e.key); if(e.key===' ') shoot(); }); addEventListener('keyup', e=>keys.delete(e.key));
+  canvas.addEventListener('pointerdown', ()=>shoot());
+
+  // --- Touch buttons for mobile ---
+  const leftBtn = document.createElement('button'), rightBtn = document.createElement('button'), fireBtn = document.createElement('button'); leftBtn.textContent='◀'; rightBtn.textContent='▶'; fireBtn.textContent='⚡'; [leftBtn,rightBtn,fireBtn].forEach(b=>{ b.style.position='fixed'; b.style.zIndex=9999; b.style.opacity=0.9; b.style.border='none'; b.style.background='#0d2742'; b.style.color='#fff'; b.style.borderRadius='10px'; b.style.padding='14px'; });
+  function layoutTouch(){ if(window.innerWidth<720){ document.body.appendChild(leftBtn); document.body.appendChild(rightBtn); document.body.appendChild(fireBtn); leftBtn.style.left='10px'; leftBtn.style.bottom='18px'; rightBtn.style.left='82px'; rightBtn.style.bottom='18px'; fireBtn.style.right='18px'; fireBtn.style.bottom='18px'; leftBtn.onpointerdown=()=>keys.add('ArrowLeft'); leftBtn.onpointerup=()=>keys.delete('ArrowLeft'); rightBtn.onpointerdown=()=>keys.add('ArrowRight'); rightBtn.onpointerup=()=>keys.delete('ArrowRight'); fireBtn.onclick=shoot; } else { [leftBtn,rightBtn,fireBtn].forEach(b=>b.remove()); } } window.addEventListener('resize', layoutTouch); layoutTouch();
+
+  // --- Buttons ---
+  btnStart.onclick = start; btnPause.onclick = ()=>{ state.paused = !state.paused; }; btnReset.onclick = reset;
+
+  // --- Select ship persistence ---
+  function saveSettings(){ save('ac_vol', Number(volSlider.value)); save('ac_ship', selectedShip); }
+  function save(key,val){ try{ localStorage.setItem(key, JSON.stringify(val)); } catch(e){} }
+  function load(key){ try{ const v = localStorage.getItem(key); return v? JSON.parse(v):null; } catch(e){ return null; } }
+
+  // --- Core mechanics ---
+  function start(){ if(state.running) return; state.running=true; state.paused=false; state.over=false; state.score=0; state.level=1; state.lives=3; state.nextQuestionIn = randInt(3,7); ui.score.textContent=0; ui.level.textContent=1; ui.lives.textContent=3; rocks.length=0; rays.length=0; spawnLevel(state.level); if(audio && audio.state==='suspended') audio.resume(); loop(); }
+  function reset(){ state.running=false; state.paused=false; state.over=false; state.score=0; state.level=0; state.lives=3; ui.score.textContent=0; ui.level.textContent=0; ui.lives.textContent=3; rocks.length=0; rays.length=0; draw(); }
+
+  function spawnLevel(n){ const count = 5 + Math.min(18, Math.floor(n*1.5)); for(let i=0;i<count;i++){ const r = rand(18,56); rocks.push({ x: rand(20,940), y:-rand(20,600), r, vy: rand(1.2,2.6) + n*0.12, angle: rand(0,Math.PI*2), spin: rand(-0.06,0.06), hp: Math.max(1, Math.round(r/28)), color: rndColor(), rotationOffset: Math.random()*100 }); } }
+
+  function rndColor(){ const pal = ['#ffb86b','#ffd66b','#ff9ab0','#7bdff6','#c8a2ff','#9effc9']; return pal[randInt(0,pal.length-1)]; }
+
+  function shoot(){ if(!state.running || state.paused) return; if(player.cooldown>0) return; rays.push({x:player.x, y:player.y-28, vy:-10, life:100}); player.cooldown=12; if(audio) beep(1100,0.06,'sine'); }
+
+  function update(){ if(!state.running || state.paused) return; // movement
+    const speed = 4.4; player.vx=0; if(keys.has('ArrowLeft')) player.vx -= speed; if(keys.has('ArrowRight')) player.vx += speed; player.x += player.vx; player.x = clamp(player.x, player.w/2, 960-player.w/2); if(player.cooldown>0) player.cooldown--; // rays
+    for(let i=rays.length-1;i>=0;i--){ const r=rays[i]; r.y += r.vy; r.life--; if(r.life<=0 || r.y < -40) rays.splice(i,1); }
+    // rocks
+    for(let i=rocks.length-1;i>=0;i--){ const ro=rocks[i]; ro.y += ro.vy; ro.angle += ro.spin; // if passes bottom, just remove but don't penalize beyond life
+      if(ro.y - ro.r > 560){ // remove smoothly
+        // create tiny dust or just remove
+        rocks.splice(i,1);
+        continue; }
+    }
+    // collisions ray-rock
+    for(let i=rocks.length-1;i>=0;i--){ const ro=rocks[i]; for(let j=rays.length-1;j>=0;j--){ const r=rays[j]; if(circleIntersect(ro.x,ro.y,ro.r,r.x,r.y,4)){
+            rays.splice(j,1); // damage
+            ro.hp -= 1; state.score += 6; ui.score.textContent = state.score; grantIfNeeded(); if(ro.hp<=0){ // fragment
+              explosionSound(); grantAchievement('first_hit'); // create pieces
+              const pieces = ro.r>26 ? randInt(2,3) : 0; if(pieces>0){ for(let k=0;k<pieces;k++){ rocks.push({ x:ro.x + rand(-12,12), y:ro.y + rand(-8,8), r: Math.max(8,ro.r*0.45 + rand(-6,6)), vy: rand(2.2,3.8), angle: rand(0,Math.PI*2), spin: rand(-0.14,0.14), hp:1, color: ro.color }); } }
+              rocks.splice(i,1);
+            } else { // show crack, small sound
+              beep(600,0.04,'triangle'); }
+            break; } } }
+    // if no rocks: next level
+    if(rocks.length===0){ state.level++; ui.level.textContent = state.level; spawnLevel(state.level); state.nextQuestionIn--; ui.qcount.textContent = state.nextQuestionIn; if(state.nextQuestionIn<=0){ state.paused=true; showQuestion(); } }
+  }
+
+  function grantIfNeeded(){ if(state.score >= 100) grantAchievement('score_100'); if(state.level>=5) grantAchievement('levels_5'); }
+
+  function draw(){ // background
+    ctx.clearRect(0,0,960,540);
+    // space gradient
+    const g = ctx.createLinearGradient(0,0,0,540); g.addColorStop(0,'#02102a'); g.addColorStop(1,'#010517'); ctx.fillStyle=g; ctx.fillRect(0,0,960,540);
+    // planets parallax
+    for(const p of planets){ const px = (p.x - (Date.now()*p.speed)%1400*p.layer)%1200 - 200; drawPlanet(px, p.y, p.r, p.color1, p.color2); }
+    // stars
+    for(const s of stars){ ctx.globalAlpha = 0.4 + 0.6*Math.sin((Date.now()/600)+s.blink); ctx.fillStyle='#ffffff'; ctx.fillRect((s.x + (Date.now()/30)%960)%960, s.y, s.s, s.s); }
+    ctx.globalAlpha = 1;
+    // ground
+    ctx.fillStyle='rgba(255,255,255,0.02)'; ctx.fillRect(0,480,960,60);
+    // rocks
+    for(const ro of rocks){ ctx.save(); ctx.translate(ro.x, ro.y); ctx.rotate(ro.angle); // draw rough rock shape
+        ctx.beginPath(); const pts = rockShapePoints(ro.r); ctx.moveTo(pts[0].x, pts[0].y); for(let k=1;k<pts.length;k++) ctx.lineTo(pts[k].x, pts[k].y); ctx.closePath(); ctx.fillStyle = ro.color; ctx.fill(); // highlight
+        ctx.beginPath(); ctx.fillStyle='rgba(255,255,255,0.18)'; ctx.ellipse(-ro.r*0.25, -ro.r*0.25, ro.r*0.35, ro.r*0.2, 0,0,Math.PI*2); ctx.fill(); ctx.restore(); }
+    // rays
+    for(const r of rays){ ctx.fillStyle = '#7bdff6'; ctx.fillRect(r.x-4, r.y-16,8,24); ctx.globalAlpha=0.9; ctx.fillRect(r.x-8, r.y-6,16,6); ctx.globalAlpha=1; }
+    // player ship
+    drawShip(player.x, player.y);
+    // HUD
+    if(!state.running){ ctx.save(); ctx.font='700 28px system-ui, sans-serif'; ctx.textAlign='center'; ctx.fillStyle='rgba(255,255,255,0.95)'; ctx.fillText('Presiona Iniciar para jugar',480,270); ctx.restore(); }
+    if(state.paused && state.running){ ctx.save(); ctx.font='700 24px system-ui, sans-serif'; ctx.textAlign='center'; ctx.fillStyle='rgba(255,255,255,0.95)'; ctx.fillText('Pausa',480,270); ctx.restore(); }
+  }
+
+  function loop(){ update(); draw(); if(state.running) requestAnimationFrame(loop); }
+
+  // --- Questions modal ---
+  const quizModal = document.getElementById('quizModal'); const qText = document.getElementById('qText'); const qOpts = document.getElementById('qOpts'); const qFeedback = document.getElementById('qFeedback'); const closeQuiz = document.getElementById('closeQuiz'); closeQuiz.onclick = ()=>{ quizModal.style.display='none'; state.paused=false; save('ac_stats', state.stats); };
+  let lastQuestionIndex = -1;
+  function showQuestion(){ let idx = randInt(0, questions.length-1); if(idx===lastQuestionIndex) idx=(idx+1)%questions.length; lastQuestionIndex=idx; const q = questions[idx]; qText.textContent = q.q; qOpts.innerHTML=''; qFeedback.textContent=''; q.opts.forEach((opt,i)=>{ const b = document.createElement('div'); b.className='opt'; b.textContent = String.fromCharCode(65+i)+'. '+opt; b.onclick = ()=>{ if(i===q.a){ qFeedback.textContent = '¡Correcto! '+q.exp; qFeedback.style.color = '#7effb2'; correctSound(); state.score += 20; state.stats.correct++; ui.score.textContent = state.score; } else { qFeedback.textContent = '¡Bien hecho! Solo te recuerdo la importancia de saber esto: '+q.exp; qFeedback.style.color = '#ffd66b'; wrongSound(); state.stats.wrong++; } // schedule next question
+        state.nextQuestionIn = randInt(3,7); ui.qcount.textContent = state.nextQuestionIn; // keep modal open to read
+      }; qOpts.appendChild(b); }); quizModal.style.display='flex'; }
+
+  // --- Utils & drawing helpers ---
+  function rockShapePoints(radius){ const pts = []; const spikes = randInt(6,9); for(let i=0;i<spikes;i++){ const ang = (Math.PI*2/spikes)*i; const rr = radius * (0.6 + Math.random()*0.8); pts.push({x: Math.cos(ang)*rr, y: Math.sin(ang)*rr}); } return pts; }
+  function drawPlanet(x,y,r,c1,c2){ if(x < -r*2 || x > 1200) return; const g = ctx.createRadialGradient(x - r*0.3, y - r*0.3, r*0.1, x, y, r); g.addColorStop(0,c1); g.addColorStop(1,c2); ctx.beginPath(); ctx.fillStyle = g; ctx.arc(x,y,r,0,Math.PI*2); ctx.fill(); // simple rings
+    ctx.beginPath(); ctx.strokeStyle='rgba(255,255,255,0.04)'; ctx.lineWidth = 2; ctx.ellipse(x, y, r*1.3, r*0.35, 0.2, 0, Math.PI*2); ctx.stroke(); }
+
+  function drawShip(x,y){ ctx.save(); ctx.translate(x,y); // shadow
+    ctx.beginPath(); ctx.ellipse(0,22,36,10,0,0,Math.PI*2); ctx.fillStyle='rgba(0,0,0,0.18)'; ctx.fill(); // body
+    ctx.beginPath(); ctx.moveTo(-32,6); ctx.quadraticCurveTo(0,-28,32,6); ctx.lineTo(20,18); ctx.quadraticCurveTo(0,8,-20,18); ctx.closePath(); ctx.fillStyle = currentShipColor(); ctx.fill(); // window
+    ctx.beginPath(); ctx.arc(0,2,10,0,Math.PI*2); ctx.fillStyle='rgba(255,255,255,0.95)'; ctx.fill(); ctx.beginPath(); ctx.arc(0,0,6,0,Math.PI*2); ctx.fillStyle='#0b1630'; ctx.fill(); ctx.restore(); }
+
+  // --- Collisions & helpers ---
+  function circleIntersect(x1,y1,r1,x2,y2,r2){ const dx=x1-x2, dy=y1-y2; return dx*dx+dy*dy <= (r1+r2)*(r1+r2); }
+  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+  function rand(a,b){ return Math.random()*(b-a)+a; }
+  function randInt(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+
+  // --- Persistence helpers ---
+  function save(key,val){ try{ localStorage.setItem(key, JSON.stringify(val)); } catch(e){} }
+  function load(key){ try{ const v = localStorage.getItem(key); return v? JSON.parse(v):null; } catch(e){ return null; } }
+
+  // --- Achievement init ---
+  function grantAchievement(id){ if(state.achievements[id]) return; state.achievements[id]=true; save('ac_ach', state.achievements); renderAchievements(); showBadge(allAchievements.find(a=>a.id===id).name); }
+
+  // --- render achievements from storage ---
+  function renderAchievements(){ ui.achievements.innerHTML=''; const stored = load('ac_ach') || state.achievements; state.achievements = stored; for(const a of allAchievements){ const el = document.createElement('div'); el.className='badge'; el.textContent = (state.achievements[a.id] ? '🏅 ' : '🔒 ') + a.name; ui.achievements.appendChild(el); } }
+  renderAchievements();
+
+  // --- achievements data ---
+  const allAchievements = [ {id:'first_hit', name:'Primer impacto', desc:'Destruye tu primer meteoro'}, {id:'score_100', name:'100 puntos', desc:'Alcanza 100 puntos'}, {id:'levels_5', name:'Explorador', desc:'Alcanza el nivel 5'} ];
+
+  // --- grant achievements check ---
+  function grantIfNeeded(){ if(state.score>=100) grantAchievement('score_100'); if(state.level>=5) grantAchievement('levels_5'); }
+
+  // --- show badge toast ---
+  function showBadge(text){ const t = document.createElement('div'); t.style.position='fixed'; t.style.right='18px'; t.style.bottom='18px'; t.style.background='linear-gradient(90deg,#2b6bff,#7bdff6)'; t.style.padding='10px 14px'; t.style.borderRadius='10px'; t.style.zIndex=1001; t.textContent = '🏅 '+text; document.body.appendChild(t); setTimeout(()=>t.remove(),2600); }
+
+  // --- Save/load initial settings ---
+  (function initFromStorage(){ const vol = load('ac_vol'); if(vol!==null) volSlider.value = vol; const ship = load('ac_ship'); if(ship) selectedShip = ship; highlightShips(); })();
+
+  // --- helpers for sounds ---
+  function beep(freq,time,type){ if(!audio) return; const o = audio.createOscillator(); const g = audio.createGain(); o.type = type; o.frequency.value = freq; g.gain.value = 0.06; o.connect(g); g.connect(masterGain); o.start(); o.stop(audio.currentTime+time); }
+  function explosionSound(){ if(!audio) return; const sr = audio.sampleRate; const len = Math.floor(sr*0.16); const buf = audio.createBuffer(1,len,sr); const data = buf.getChannelData(0); for(let i=0;i<len;i++){ data[i] = (Math.random()*2-1) * Math.pow(1 - i/len, 3); } const src = audio.createBufferSource(); src.buffer = buf; const g = audio.createGain(); g.gain.value = 0.14; src.connect(g); g.connect(masterGain); src.start(); }
+
+  // --- initial draw ---
+  draw();
+
+})();
+</script>
+</body>
+</html>
